@@ -11,7 +11,7 @@ authors:
     family-names: Welzel
     email: welzel@strw.leidenuniv.nl
     affiliation: Leiden Observatory, Leiden University
-version: 0.1.0
+version: 0.2.2
 license: BSD-3-Clause
 repository-code: https://github.com/lwelzel/jwstflow
 url: https://github.com/lwelzel/jwstflow
