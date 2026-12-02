@@ -8,6 +8,7 @@ the API reference is generated from src/jwstflow by sphinx-autoapi, which reads 
 and imports neither jwstflow nor jwst. .github/workflows/static.yml builds and deploys it.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -71,3 +72,18 @@ html_theme_options = {
         {"name": "GitHub", "url": "https://github.com/lwelzel/jwstflow", "html": _GITHUB_ICON, "class": ""},
     ],
 }
+
+# README.md and CHANGELOG.md link the guides on GitHub, where they are read as files; where the
+# site includes them (Getting started, Changelog, the landing page), link the guide's page instead,
+# titled by the page when the link's text is just the file name ([docs/guide.md](...)).
+_GUIDE_ON_GITHUB = r"https://github\.com/lwelzel/jwstflow/blob/main/docs/(\w+)\.md"
+_FILE_NAMED_LINK = re.compile(r"\[docs/\w+\.md\]\(" + _GUIDE_ON_GITHUB + r"(#[^)]*)?\)")
+
+
+def _link_guides_on_the_site(app, relative_path, parent_docname, content):
+    text = _FILE_NAMED_LINK.sub(r"[](\1.md\2)", content[0])
+    content[0] = re.sub(_GUIDE_ON_GITHUB, r"\1.md", text)
+
+
+def setup(app):
+    app.connect("include-read", _link_guides_on_the_site)
