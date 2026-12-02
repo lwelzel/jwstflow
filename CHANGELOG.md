@@ -6,6 +6,8 @@ The format follows the principles of [Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-02
+
 ### Added
 
 - QA figure standard v2 as the `jwstflow.qa` package (style guide in `docs/qa_figures.md`): one set of font sizes, line widths and colors by role; mathtext axis labels from shared constants; NaN pixels in grey, `asinh`/`sqrt`/`log`/`linear` stretches and fixed-width colorbars with pointed ends; step lines and error bands that break at gaps; legends with a notes column that fit the figure; plain-number log axes. The package is split by what a figure is made of (`style`, `units`, `lines`, `frames`, `annotation` with `labels` / `placement` / `layout`, `io`), with the stock QA steps in `jwstflow.qa.steps`.
@@ -82,6 +84,12 @@ The format follows the principles of [Keep a Changelog](https://keepachangelog.c
 - The old module paths in the table above and the `jwstflow.qafig` alias of `jwstflow.qa`: importing them fails; step packages import the new paths (jwstflow-midas and jwstflow-joys were updated in step). The same holds for dotted *step addresses* in workflows (`jwstflow.contrib.qa:PlotSpectrum`, `jwstflow.stitching:StitchSegments`, ...): name steps by their registered names.
 - `jwstflow.testing.scaffold` (it is `jwstflow.scaffold.scaffold_step`), and code nothing used: `copy_inputs` (a function-step template among the QA steps), `features.dataset_metadata`, `associations.write_all`.
 
+## [0.2.1] - 2026-09-29
+
+### Fixed
+
+- README image and documentation links render on PyPI; the installation instructions use uv by default.
+
 ## [0.2.0] - 2026-09-29
 
 The repository currently identifies the development version as `0.1.0`. Until the first public release is tagged, release-preparation changes should remain in this section. At release time, move the relevant entries into a versioned section and add the release date.
@@ -139,3 +147,8 @@ When a public repository URL is available for release comparisons, add links suc
 [Unreleased]: https://github.com/lwelzel/jwstflow/compare/vX.Y.Z...HEAD
 [X.Y.Z]: https://github.com/lwelzel/jwstflow/releases/tag/vX.Y.Z
 -->
+
+[Unreleased]: https://github.com/lwelzel/jwstflow/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/lwelzel/jwstflow/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/lwelzel/jwstflow/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/lwelzel/jwstflow/releases/tag/v0.2.0
