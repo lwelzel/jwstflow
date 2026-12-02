@@ -1,6 +1,8 @@
 <h1 align="center">jwstflow</h1>
 
 <p align="center">
+  <a href="https://pypi.org/project/jwstflow/"><img alt="PyPI" src="https://img.shields.io/pypi/v/jwstflow"></a>
+  <a href="https://lwelzel.github.io/jwstflow/"><img alt="docs" src="https://img.shields.io/badge/docs-lwelzel.github.io-blue"></a>
   <a href="https://github.com/spacetelescope/jwst"><img alt="jwst" src="https://img.shields.io/badge/jwst-3.x-blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-%E2%89%A53.12-blue">
   <img alt="tests" src="https://img.shields.io/badge/tests-300%20passing-brightgreen">
