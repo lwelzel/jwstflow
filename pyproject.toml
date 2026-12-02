@@ -47,6 +47,7 @@ psf = ["stpsf>=2.0"]
 
 [project.urls]
 Homepage = "https://github.com/lwelzel/jwstflow"
+Documentation = "https://lwelzel.github.io/jwstflow/"
 Repository = "https://github.com/lwelzel/jwstflow"
 Issues = "https://github.com/lwelzel/jwstflow/issues"
 
