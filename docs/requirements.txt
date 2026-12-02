@@ -1,0 +1,9 @@
+# The website (docs/conf.py): Sphinx, its theme and extensions. jwstflow itself is not needed.
+sphinx==9.1.1
+furo==2025.12.19
+myst-parser==5.2.0
+sphinx-autoapi==3.9.0
+sphinx-design==0.8.0
+sphinx-copybutton==0.5.2
+sphinx-sitemap==2.9.1
+sphinxext-opengraph==0.13.0

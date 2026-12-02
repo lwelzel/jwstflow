@@ -1,6 +1,6 @@
 # jwstflow guide
 
-Everything beyond the [README](../README.md): the run model, naming, data
+Everything beyond the [README](https://github.com/lwelzel/jwstflow#readme): the run model, naming, data
 products, scheduling and the full YAML reference.
 
 ## Why this design
