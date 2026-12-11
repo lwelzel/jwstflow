@@ -5,7 +5,8 @@ of the instrument PSF** your models of the target are convolved with before
 they can be compared to that cube: one `*_psfcube.fits` per `*_s3d.fits`,
 spectrally sub-sampled, on a fixed fine angular grid, in the instrument's own
 frame. `qa_psf_cube` plots every product. Supported today: **NIRSpec IFU**
-and **MIRI MRS**.
+and **MIRI MRS**; the PSFs of imaging mosaics come from `psf_image`
+([below](#imaging-mosaics-psf_image)).
 
 ```yaml
   - step: psf_cube                       # -> stage4/psf_cube; the defaults just work
@@ -246,6 +247,69 @@ jumps are logged as lines the list may lack.
   - step: subtract_psf_neighbour
     parameters: {ra: 166.094061, dec: -77.302306, line_planes: core}
 ```
+
+## Imaging mosaics: `psf_image`
+
+`psf_image` (`jwstflow.images.psf`) makes the PSF of a NIRCam, MIRI or NIRISS
+mosaic (`*_i2d.fits`) at the target, in the same product layout, and
+`qa_psf_image` draws it:
+
+```yaml
+  - step: psf_image                      # -> stage4/psf_image
+    inputs: [{run: nircam_imaging, stage: calwebb_image3, pattern: "*_i2d.fits"}]
+    parameters: {opd: by_date}
+  - step: qa_psf_image                   # -> qa/qa_psf_image
+    inputs: [{stage: psf_image, pattern: "*_psfi2d.fits"}]
+```
+
+Two products per mosaic:
+
+* `*_psfcube.fits` -- the **library**: monochromatic stpsf PSFs at log-spaced
+  wavelengths across the band (where the throughput is at least
+  `throughput_floor` of its peak), detector pixel / `oversample` over
+  `fov_arcsec`, in the detector (science) frame with `JWFPSFPA` recorded:
+  the consumer path above (`resampled(..., to_sky=True).convolve(...)`)
+  applies unchanged.
+* `*_psfi2d.fits` -- the **PSF as the mosaic shows it**: the same
+  wavelengths on the mosaic's pixel grid and axes (`JWFPSFFR = 'mosaic'`,
+  centred on the central pixel), plus `BAND`, the band-integrated PSF for
+  F_nu ~ lambda^`spectral_index` (0: flat F_nu).
+
+`WAVETAB` of both adds `throughput` and `weight` (the slice's photon-weighted
+share of the band, unit sum: band-integrate a model as sum_i weight_i x
+(model at lambda_i convolved with slice i), or reweight with its own SED);
+`EXPOSURES` lists the exposures used.
+
+What goes in:
+
+* **Detector positions.** From the mosaic's `HDRTAB` (image3's table of its
+  input exposures: detector, linear WCS, subarray origin, exposure time,
+  start): the target's pixel on every detector it fell on. One stpsf
+  computation per detector at the exposure-time-weighted mean position; the
+  detectors weigh by exposure time, as resample does with `RESWHT = exptime`.
+  A short-wave mosaic can hold the target on several detectors (one per
+  dither).
+* **Wavefront.** `opd: by_date` loads the in-flight OPD measured nearest the
+  exposures (MAST; cached under `$STPSF_PATH`).
+* **Detector effects.** The library is stpsf's `OVERDIST`: distortion, charge
+  diffusion, IPC (NIRCam also PPC), MIRI's cruciform -- everything except
+  the integration over a pixel.
+* **Resampling.** For `*_psfi2d`, each detector's slices are convolved with the
+  detector pixel and the drizzle drop (`PIXFRAC` x the input pixel), turned by
+  the angle between the detector's +y and the mosaic's +y, and averaged over
+  each output pixel (`pixel_response: drizzle`; `detector` or `none` for the
+  detector pixel only or the bare optics) -- the PSF of a well-dithered
+  drizzled image.
+
+Checked on ESO-Ha 569 (program 4290, 2024-05-07) against the three brightest
+isolated, unsaturated point sources of every mosaic, each fitted with the
+model at its own position (flux, sky, sub-pixel shift). With the drizzle
+response, the ratio of the core FWHM of the data to that of the model is
+0.93-1.09 in F115W, 0.99-1.04 in F200W, 1.02-1.12 in F300M, 1.00-1.01 in F460M
+and 0.95-0.99 in F770W. The core residual is 0.2-4 % of the peak, against
+2-10 % with only the detector pixel and 3-16 % with the bare optics: the
+drizzle term is needed. The undersampled F115W core scatters most, since four
+dithers sample few sub-pixel phases.
 
 ## Engines, methods, OPD
 

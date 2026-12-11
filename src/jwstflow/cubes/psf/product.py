@@ -157,8 +157,9 @@ class PsfCubeProduct:
         once (distance-independent), then resample it onto each model's
         angular grid -- e.g. ``psf.resampled(model_pixel_scale(d), 256,
         to_sky=True)`` for a trial distance ``d`` -- and convolve. ``to_sky``
-        rotates slices stored in the aperture ideal frame to north-up/
-        east-left using the recorded position angle (products already in the
+        rotates slices stored in the aperture ideal frame (or on a mosaic's
+        grid, ``psf_image``) to north-up/east-left using the recorded
+        position angle (products already in the
         'sky' frame pass through unrotated; without a recorded frame/PA, pass
         ``rotation_deg`` explicitly). ``rotation_deg`` applies the same
         convention as :func:`rotate_cube_to_sky`: the array +y axis ends up
@@ -177,7 +178,7 @@ class PsfCubeProduct:
         if to_sky:
             if self.frame == "sky":
                 theta = 0.0
-            elif self.frame == "ideal":
+            elif self.frame in ("ideal", "mosaic"):     # mosaic: psf_image's PSF on a mosaic's grid
                 pa = self.position_angle_deg
                 if pa is None:
                     raise ValueError("no recorded position angle (JWFPSFPA); pass rotation_deg explicitly")

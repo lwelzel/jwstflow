@@ -38,6 +38,7 @@ CUSTOM_SUFFIXES: set[str] = {
     "gapcov",    # coverage next to the NIRSpec detector gap, per group of exposures (jwstflow.cubes.gaps)
     "s3dcomb",   # joint cube: the band cubes of one instrument joined along wavelength (jwstflow.cubes.stitching)
     "nbrfit",    # a bright neighbour's PSF fitted to and subtracted from a cube: the record (jwstflow.cubes.psf)
+    "psfi2d",    # the PSF of an imaging mosaic on its own grid and axes (jwstflow.images.psf)
     "astrom",    # registration of a run's images to each other and to Gaia DR3 (jwstflow.images.astrometry)
     "gaiadr3",   # the Gaia DR3 sources of a run's footprint, cached by image_astrometry (.ecsv)
 }
