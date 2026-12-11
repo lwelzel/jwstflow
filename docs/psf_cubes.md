@@ -306,9 +306,11 @@ isolated, unsaturated point sources of every mosaic, each fitted with the
 model at its own position (flux, sky, sub-pixel shift). With the drizzle
 response, the ratio of the core FWHM of the data to that of the model is
 0.93-1.09 in F115W, 0.99-1.04 in F200W, 1.02-1.12 in F300M, 1.00-1.01 in F460M
-and 0.95-0.99 in F770W. The core residual is 0.2-4 % of the peak, against
-2-10 % with only the detector pixel and 3-16 % with the bare optics: the
-drizzle term is needed. The undersampled F115W core scatters most, since four
+and 0.95-0.99 in F770W. The core residual (rms within two diffraction FWHM)
+is 0.2-4 % of the peak, against 0.8-10 % with only the detector pixel and
+1.8-16 % with the bare optics: the drizzle response fits best for 14 of the 15
+stars (one F770W star fits slightly better with the detector pixel alone, 0.8
+against 1.3 %). The undersampled F115W core scatters most, since four
 dithers sample few sub-pixel phases.
 
 ## Engines, methods, OPD
