@@ -13,6 +13,7 @@ and :class:`jwstflow.qa.Frame`:
   (:mod:`jwstflow.images.astrometry`)
 * :mod:`.cubes` -- IFU cubes: ``qa_cube_summary``, ``qa_cube_slices``
 * :mod:`.psf` -- PSF cubes (:mod:`jwstflow.cubes.psf`): ``qa_psf_cube``
+* :mod:`.psf_image` -- PSFs of imaging mosaics (:mod:`jwstflow.images.psf`): ``qa_psf_image``
 * :mod:`.clusters` -- bad spaxel clusters (:mod:`jwstflow.cubes.clusters`): ``qa_spaxel_clusters``
 * :mod:`.gaps` -- the NIRSpec detector gap (:mod:`jwstflow.cubes.gaps`): ``qa_gap_coverage``
 * :mod:`.cube_stitch` -- joint cubes (:mod:`jwstflow.cubes.stitching`): ``qa_cube_stitch``

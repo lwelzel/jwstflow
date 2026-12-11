@@ -6,6 +6,10 @@ The format follows the principles of [Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Added
+
+- `psf_image` (`jwstflow.images.psf`): model PSFs of imaging mosaics (NIRCam, MIRI, NIRISS `*_i2d.fits`) at the target. stpsf at the detector position where the target fell in every input exposure (the mosaic's `HDRTAB`; detectors weighted by exposure time), with `OVERDIST`'s distortion and detector effects and, with `opd: by_date`, the in-flight wavefront nearest the observation. Two products in the psfcube layout: `*_psfcube.fits`, a library of monochromatic PSFs across the band (detector pixel / `oversample`, detector frame, sky PA recorded; the IFU libraries' consumer path applies), and `*_psfi2d.fits`, the PSF on the mosaic's grid and axes with the detector pixel, the drizzle drop and the output pixel convolved in, per wavelength and band-integrated (`BAND`). `WAVETAB` gains `throughput` and the band `weight` of each slice; `EXPOSURES` lists the exposures used. New product suffix `psfi2d`. Checked against field stars in the ESO-Ha 569 mosaics (`docs/psf_cubes.md`). `qa_psf_image` draws both.
+
 ## [0.2.2] - 2026-12-02
 
 ### Added
