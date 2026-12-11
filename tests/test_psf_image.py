@@ -137,3 +137,37 @@ def test_qa_psf_image_figure(tmp_path):
     mos = next(p for p in out if "psfi2d" in p.name)
     (png,) = run_step("qa_psf_image", mos, tmp_path / "qa")
     assert png.suffix == ".png" and png.stat().st_size > 0
+
+
+def test_detectors_with_their_own_pixel_scale(tmp_path, monkeypatch):
+    """Each detector's slices keep their own scale: a 2 % larger pixel on NRCB2 changes no width on the sky."""
+    original = ipsf.GaussianImagingEngine.compute
+
+    def per_detector(self, instrument, filter_name, group, waves, *, fov_pixels, oversample):
+        stack, scale = original(self, instrument, filter_name, group, waves, fov_pixels=fov_pixels,
+                                oversample=oversample)
+        if group.detector != "NRCB2":
+            return stack, scale
+        from scipy.ndimage import zoom
+
+        n = stack.shape[-1]
+        squeezed = np.stack([zoom(p, 1 / 1.02, order=3) for p in stack])   # same sky PSF on 2 % larger pixels
+        pad = (n - squeezed.shape[-1]) // 2
+        out = np.zeros_like(stack)
+        out[:, pad:pad + squeezed.shape[-1], pad:pad + squeezed.shape[-1]] = squeezed
+        return out / out.sum(axis=(1, 2), keepdims=True), scale * 1.02
+
+    rows = [_exposure("a_cal.fits", "NRCB1", 30.0), _exposure("b_cal.fits", "NRCB2", 30.0, xposure=500.0)]
+    params = {"engine": "gaussian", "ra": RA, "dec": DEC, "fov_arcsec": 3.0}
+    products = {}
+    for case in ("one scale", "own scales"):
+        if case == "own scales":
+            monkeypatch.setattr(ipsf.GaussianImagingEngine, "compute", per_detector)
+        where = tmp_path / case.replace(" ", "_")
+        where.mkdir()
+        out = run_step("psf_image", _mosaic(where, rows), where, params=params)
+        products[case] = [PsfCubeProduct.read(next(p for p in out if s in p.name)) for s in ("psfcube", "psfi2d")]
+    for one, own in zip(products["one scale"], products["own scales"]):
+        # read at NRCB1's scale, NRCB2's slices would be 2 % too narrow: half the weight, ~1 % on the mean
+        assert np.allclose(own.fwhm_arcsec(), one.fwhm_arcsec(), rtol=0.003)
+        assert np.allclose(own.sums(), one.sums(), atol=5e-3)

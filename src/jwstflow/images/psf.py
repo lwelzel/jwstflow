@@ -5,7 +5,7 @@ target and comparing it with a mosaic -- needs the PSF of that mosaic at the
 target. ``psf_image`` writes two products per mosaic, both in the psfcube
 layout of :mod:`jwstflow.cubes.psf` (PRIMARY with the ``JWFPSF*`` keywords,
 ``PSF`` (nw, ny, nx), ``WAVETAB``), so :class:`~jwstflow.cubes.psf.PsfCubeProduct`
-reads both and ``qa_psf_cube`` draws both:
+reads both and ``qa_psf_image`` draws them:
 
     <base>_psfcube.fits   the library: monochromatic PSFs across the filter's band,
                           sampled at the detector pixel / ``oversample``, in the
@@ -35,8 +35,11 @@ What makes them the PSF of *this* mosaic:
   (``HDRTAB``, written by image3) gives every exposure's detector, linear WCS,
   subarray origin, exposure time and start; the target's pixel on each
   detector it lands on is stpsf's detector position (the field-dependent
-  wavefront), and exposures weigh by exposure time like resample's
-  ``RESWHT = exptime``.
+  wavefront), and detectors weigh by the exposure time on them (as the
+  ESO-Ha 569 mosaics were combined, ``RESWHT = exptime``; with ``ivm``
+  weights exposures of one filter weigh nearly alike as well). Each
+  detector's PSF is computed at its own pixel scale (stpsf's, from the
+  SIAF: NIRCam's short-wave detectors differ by up to 2 %).
 * **The wavefront at the time.** ``opd: by_date`` loads the in-flight OPD
   measured nearest the observation from MAST (stpsf
   ``load_wss_opd_by_date``).
@@ -95,7 +98,7 @@ def frame_angles(wcs: Any, x: float, y: float) -> tuple[float, bool]:
     handedness -- east 90 deg counter-clockwise from north, as in every JWST product)."""
     here, up, right = wcs.all_pix2world([[x, y], [x, y + 1.0], [x + 1.0, y]], 0)
     pa_y, pa_x = position_angle(here, up), position_angle(here, right)
-    return pa_y, abs(((pa_y - pa_x) % 360.0) - 90.0) < 1.0
+    return pa_y, abs(((pa_y - pa_x) % 360.0) - 90.0) < 45.0      # +90 (sky) or +270 (mirrored); skew is small
 
 
 @dataclass(frozen=True)
@@ -123,14 +126,17 @@ def mosaic_exposures(i2d: Path | str, ra: float, dec: float) -> list[Exposure]:
         table = hdul["HDRTAB"].data
         names = set(table.columns.names)
         rows = [{k: row[k] for k in names} for row in table]
-    wcs_keys = ("CTYPE1", "CTYPE2", "CRPIX1", "CRPIX2", "CRVAL1", "CRVAL2", "CD1_1", "CD1_2", "CD2_1", "CD2_2")
-    missing = [k for k in wcs_keys if k not in names]
-    if missing:
-        raise ValueError(f"{Path(i2d).name}: HDRTAB lacks the exposures' WCS keywords {missing}")
+    base = ("CTYPE1", "CTYPE2", "CRPIX1", "CRPIX2", "CRVAL1", "CRVAL2")
+    cd = ("CD1_1", "CD1_2", "CD2_1", "CD2_2")
+    pc = ("PC1_1", "PC1_2", "PC2_1", "PC2_2", "CDELT1", "CDELT2")
+    linear = cd if set(cd) <= names else pc if set(pc) <= names else None
+    if not set(base) <= names or linear is None:
+        raise ValueError(f"{Path(i2d).name}: HDRTAB lacks the exposures' WCS keywords (CTYPE/CRPIX/CRVAL and CD, or "
+                         "PC + CDELT)")
     out: list[Exposure] = []
     for row in rows:
         header = fits.Header({"WCSAXES": 2, **{k: (str(row[k]).strip() if k.startswith("CTYPE") else float(row[k]))
-                                               for k in wcs_keys}})
+                                               for k in (*base, *linear)}})
         wcs = WCS(header)
         x, y = (float(v) for v in wcs.all_world2pix([[float(ra), float(dec)]], 0)[0])
         nx, ny = (int(row.get(k) or 0) or 2048 for k in ("SUBSIZE1", "SUBSIZE2"))
@@ -304,15 +310,16 @@ def boxed(stack: np.ndarray, widths: list[float]) -> np.ndarray:
     return out
 
 
-def mosaic_psf(stacks: list[np.ndarray], groups: list[DetectorGroup], waves: np.ndarray, fine_scale: float,
+def mosaic_psf(stacks: list[np.ndarray], groups: list[DetectorGroup], waves: np.ndarray, fine_scales: list[float],
                oversample: int, shape: tuple[int, int], x0: float, y0: float, mosaic_scale: float, mosaic_pa: float,
                *, pixfrac: float = 1.0, pixel_response: str = "drizzle") -> np.ndarray:
     """The PSF as a mosaic shows it, with the source at its pixel (x0, y0): every detector's slices
     with the detector pixel and the drizzle drop convolved in (detector frame), turned onto the
-    mosaic's grid and averaged over each output pixel (``drizzle``), weighted by exposure time."""
+    mosaic's grid and averaged over each output pixel (``drizzle``), weighted by exposure time.
+    ``fine_scales``: the pixel scale [arcsec] of each detector's slices."""
     total = sum(g.weight for g in groups)
     out = np.zeros((len(waves), int(shape[0]), int(shape[1])))
-    for stack, group in zip(stacks, groups):
+    for stack, group, fine_scale in zip(stacks, groups, fine_scales):
         if pixel_response == "drizzle":
             response, sampling = boxed(stack, [float(oversample), float(pixfrac) * oversample]), "spaxel"
         elif pixel_response == "detector":
@@ -360,7 +367,8 @@ class PsfImage(Step):
         ra: float | str | None = Field(None, description="RA of the PSF's position [deg or sexagesimal] (default: "
                                        "the workflow's target coordinates, else TARG_RA)")
         dec: float | str | None = Field(None, description="Dec of the PSF's position (as ra)")
-        oversample: int = Field(4, ge=1, le=16, description="library sampling: the detector pixel divided by this")
+        oversample: int = Field(4, ge=2, le=16, description="library sampling: the detector pixel divided by this "
+                                "(at least 2: the pixel response is convolved in on this grid)")
         fov_arcsec: float = Field(6.0, gt=0, le=60, description="angular field of the PSFs [arcsec] (rounded up "
                                   "to an odd number of detector / mosaic pixels)")
         max_fractional_step: float = Field(0.02, gt=0, le=0.5, description="wavelength sampling: adjacent PSF "
@@ -411,8 +419,7 @@ class PsfImage(Step):
         mosaic_pa, standard = frame_angles(wcs, mx, my)
         if not standard:
             raise ValueError(f"{i2d.name}: the mosaic's WCS is mirrored against the sky")
-        mosaic_scale = (float(np.sqrt(sci["PIXAR_A2"])) if sci.get("PIXAR_A2")
-                        else float(np.sqrt(abs(np.linalg.det(wcs.pixel_scale_matrix)))) * 3600.0)
+        mosaic_scale = float(np.sqrt(abs(np.linalg.det(wcs.pixel_scale_matrix)))) * 3600.0   # the grid's own
         pixfrac = float(primary.get("PIXFRAC") or sci.get("PIXFRAC") or 1.0)
         exposures = mosaic_exposures(i2d, tra, tdec)
         if not exposures:
@@ -430,27 +437,30 @@ class PsfImage(Step):
                      i2d.name, instrument, band.name, tra, tdec, len(exposures),
                      ", ".join(f"{g.detector} ({g.n}, pixel {g.x:.0f},{g.y:.0f})" for g in groups), len(waves),
                      waves[0], waves[-1], eng.name)
-        stacks, fine_scale = [], None
+        stacks, scales = [], []
         for group in groups:
-            stack, fine_scale = eng.compute(instrument, band.name, group, waves, fov_pixels=fov_pixels,
-                                            oversample=oversample)
+            stack, scale = eng.compute(instrument, band.name, group, waves, fov_pixels=fov_pixels,
+                                       oversample=oversample)
             stacks.append(stack)
-        native = eng.pixelscale_arcsec or native
+            scales.append(scale)
         total = sum(g.weight for g in groups)
 
-        # -- the library: every detector turned into the frame of the one with the most exposure time
-        ref = max(groups, key=lambda g: g.weight)
-        npix = stacks[0].shape[-1]
-        library = np.zeros_like(stacks[0])
-        for stack, group in zip(stacks, groups):
+        # -- the library: every detector turned into the frame (and onto the pixel) of the one with the most
+        #    exposure time
+        k_ref = max(range(len(groups)), key=lambda k: groups[k].weight)
+        ref, fine_scale = groups[k_ref], scales[k_ref]
+        native = fine_scale * int(oversample)
+        npix = stacks[k_ref].shape[-1]
+        library = np.zeros_like(stacks[k_ref])
+        for stack, group, scale in zip(stacks, groups, scales):
             delta = turn(group.pa_y_deg - ref.pa_y_deg)
-            if abs(delta) > 1e-3:
-                stack = PsfCubeProduct(stack, waves, fine_scale).resampled(fine_scale, npix, rotation_deg=delta).data
+            if abs(delta) > 1e-3 or abs(scale / fine_scale - 1.0) > 1e-6 or stack.shape[-1] != npix:
+                stack = PsfCubeProduct(stack, waves, scale).resampled(fine_scale, npix, rotation_deg=delta).data
             library += group.weight / total * stack
 
         # -- the PSF on the mosaic's grid, centred on the central pixel
         m = int(np.ceil(fov_arcsec / mosaic_scale)) | 1
-        on_mosaic = mosaic_psf(stacks, groups, waves, fine_scale, oversample, (m, m), (m - 1) / 2.0, (m - 1) / 2.0,
+        on_mosaic = mosaic_psf(stacks, groups, waves, scales, oversample, (m, m), (m - 1) / 2.0, (m - 1) / 2.0,
                                mosaic_scale, mosaic_pa, pixfrac=pixfrac, pixel_response=pixel_response)
         band_frame = np.tensordot(weights, on_mosaic, axes=1)
 
@@ -472,7 +482,7 @@ class PsfImage(Step):
             "JWFPSFFS": (max_fractional_step, "max fractional wavelength step"),
             "JWFPSFTF": (throughput_floor, "slices span throughput >= this x peak"),
             "JWFPSFSI": (spectral_index, "BAND / weights for F_nu ~ lambda^this"),
-            "JWFPSFNS": (native, "[arcsec/pix] detector pixel"),
+            "JWFPSFNS": (native, "[arcsec/pix] detector pixel (of JWFPSFRD)"),
             "JWFPSFFV": (float(fov_arcsec), "[arcsec] requested angular field"),
             "JWFPSFV3": ("none", "[deg] slice +y from V3 (engine frame)"),
         }
