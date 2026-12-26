@@ -10,6 +10,10 @@ The format follows the principles of [Keep a Changelog](https://keepachangelog.c
 
 - `psf_image` (`jwstflow.images.psf`): model PSFs of imaging mosaics (NIRCam, MIRI, NIRISS `*_i2d.fits`) at the target. stpsf at the detector position where the target fell in every input exposure (the mosaic's `HDRTAB`; detectors weighted by exposure time), with `OVERDIST`'s distortion and detector effects and, with `opd: by_date`, the in-flight wavefront nearest the observation. Two products in the psfcube layout: `*_psfcube.fits`, a library of monochromatic PSFs across the band (detector pixel / `oversample`, detector frame, sky PA recorded; the IFU libraries' consumer path applies), and `*_psfi2d.fits`, the PSF on the mosaic's grid and axes with the detector pixel, the drizzle drop and the output pixel convolved in, per wavelength and band-integrated (`BAND`). `WAVETAB` gains `throughput` and the band `weight` of each slice; `EXPOSURES` lists the exposures used. New product suffix `psfi2d`. Checked against field stars in the ESO-Ha 569 mosaics (`docs/psf_cubes.md`). `qa_psf_image` draws both.
 
+### Fixed
+
+- The 12.2 um spectral leak of the MIRI MRS is corrected **by default** in every stitch that has both bands (`stitch_segments` v14, and jwstflow-joys' `stitch_bands`; `jwstflow.spectra.leak`): `F_3-short(lambda) - f(lambda) F_1-medium(lambda / 2)`, jwst's formula with the leak fraction of CRDS `jwst_miri_mrsptcorr_0002`, shipped in `refdata/miri_mrs` (`scripts/build_leak_table.py`). jwst's own `spectral_leak` step corrects only the x1d of `calwebb_spec3`, and only for point sources, so spectra extracted from the cubes kept it: a bump of 1-3 % of the continuum at 12.0-12.5 um in edge-on disks and a ghost of H2 0-0 S(6) at 12.217 um. 30 % of the leak goes into FLUX_SYS (`spectral_leak_error`), the record into the product's metadata (`spectral_leak`) and the notes of `plot_stitch`; a file with `S_SPLEAK = COMPLETE` is not corrected again, `spectral_leak: false` leaves it in. Stitched MRS spectra change on the next run.
+
 ## [0.2.2] - 2026-12-02
 
 ### Added

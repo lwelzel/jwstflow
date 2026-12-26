@@ -6,6 +6,8 @@
 * :mod:`.lines` -- the search for lines in a spectrum and which catalogue lines it shows
   (:func:`~.lines.search_features`: the lines found, the gas bands whose forest is seen, the
   strong peaks no line explains -- the decisions the QA figures label);
+* :mod:`.leak` -- the 12.2 um spectral leak of the MIRI MRS (1-medium light in 3-short), subtracted by
+  every stitch that has both bands;
 * :mod:`.stitching` -- the stitching contract: the ``stitch_segments`` step that splices
   overlapping segments, and that step packages subclass.
 
