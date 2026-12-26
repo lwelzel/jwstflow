@@ -154,7 +154,15 @@ fixed in core and plugins build on them instead of inventing variants:
   crossover (`ratio_window_frac` of the crossover wavelength) whose
   uncertainty -- propagated from the flux errors in that window -- travels
   into the stitched FLUX_ERROR, optional rescaling onto a reference
-  segment, and configurable crossovers. Usable directly from YAML;
+  segment, and configurable crossovers. The 12.2 um spectral leak of the
+  MIRI MRS (`jwstflow.spectra.leak`: 6.1 um light of 1-medium in 3-short,
+  up to 2.8 % of the 6.1 um flux and a ghost of H2 S(6) at 12.217 um) is
+  subtracted by default when both bands are among the segments -- jwst
+  corrects it only in its own x1d of point sources, so no spectrum
+  extracted from the cubes has it done -- with 30 % of the leak in
+  FLUX_SYS (`spectral_leak: false` leaves it in). The band spectra
+  themselves (`*_s1d.fits`) and the cubes keep the leak: it takes two
+  bands to remove it. Usable directly from YAML;
   contributed packages subclass it for mode-specific behaviour (naming via
   `segment_label`, the ratio measurement via `overlap_ratio`, grouping via a
   `run` wrapper -- jwstflow-joys' `stitch_bands` does all three).
@@ -368,8 +376,8 @@ jwstflow/
                 -- science, by the kind of data: a toolkit for step authors, plus the bundled features
   spectra/      1-D spectra: the x1d format (x1d.py), line and band datasets (features.py),
                 the search for lines in a spectrum and which catalogue lines it shows (lines.py),
-                overlap ratios and chained scales (overlaps.py), the stitching contract and
-                its step (stitching.py)
+                overlap ratios and chained scales (overlaps.py), the MRS 12.2 um spectral leak
+                (leak.py), the stitching contract and its step (stitching.py)
   cubes/        IFU cubes: WCS and regridding (wcs.py), the detector pixels behind a cube
                 (detector.py), image operations (morphology.py), instrument matching
                 (instrument.py), the mask-product contract (masks.py), aperture corrections

@@ -32,10 +32,19 @@ def _read_stitch(path: Path) -> dict[str, Any]:
         "scales": [float(s) for s in meta.get("scales_applied", [1.0] * len(names))],
         "notes": {str(k): str(v) for k, v in (meta.get("scale_notes") or {}).items()},
         "inherited": {str(k): v for k, v in (meta.get("inherited_scales") or {}).items()},
+        "leak": _leak_note(meta.get("spectral_leak") or {}),
         "crossovers": [float(b) for b in meta.get("crossovers_um", [])],
         "segment_of": np.asarray(tab["SEGMENT"], dtype=str) if "SEGMENT" in tab.colnames
         else np.full(len(tab), "", dtype=object),
     }
+
+
+def _leak_note(record: dict[str, Any]) -> list[str]:
+    """What the stitch did about the 12.2 um leak, for the legend: the segments are drawn as extracted."""
+    if not record.get("applied"):
+        return []
+    share = f" ({100 * record['share_of_flux']:.1f} % of the flux there)" if "share_of_flux" in record else ""
+    return [f"stitched: 12.2 um leak of {record['from']} subtracted from {record['segment']}{share}"]
 
 
 class PlotStitch(Step):
@@ -67,7 +76,7 @@ class PlotStitch(Step):
     level = "qa"
     batch = "all"   # all inputs in one task, so the combined overview sees every spectrum
     inputs = ("*_s1dcomb.ecsv",)
-    version = "8"   # 7 -> 8: a figure of the detected lines; "? [wavelength]" for unidentified peaks
+    version = "9"   # 8 -> 9: the notes name a subtracted 12.2 um leak; 7 -> 8: a figure of the detected lines; "? [wavelength]" for unidentified peaks
 
     def run(self, inputs: list[Path], ctx: RunContext, *, segments_stage: str | None = None,
             unscaled: bool = True, xscale: str = "log", yscale: str = "log",
@@ -109,7 +118,7 @@ class PlotStitch(Step):
                                         for inner, v in s["inherited"].get(label, {}).items()))
                 plot.line(s["wave"], s["flux"], label="stitched")
                 plot.crossovers(s["crossovers"])
-                out.append(plot.finish(ctx.output_dir / f"{inp.stem}{suffix}.png", ylabel=s["ylabel"], notes=[inp.name],
+                out.append(plot.finish(ctx.output_dir / f"{inp.stem}{suffix}.png", ylabel=s["ylabel"], notes=[inp.name, *s["leak"]],
                                        series=series, detected_only=detected_only, dpi=dpi, **annotation))
 
             # the segments as extracted, before the multiplicative rescaling -- only

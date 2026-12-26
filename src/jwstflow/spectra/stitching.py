@@ -9,6 +9,9 @@ implements the generic mechanics once:
   ordered by wavelength; samples with a non-zero DQ (DO_NOT_USE, or e.g.
   FLUX_ESTIMATED planes next to a detector gap) are left out, as
   :attr:`~jwstflow.spectra.Spectrum1D.good` does;
+* the 12.2 um spectral leak of the MIRI MRS (6.1 um light of 1-medium in 3-short) is subtracted
+  first, by default, whenever both bands are among the segments (``spectral_leak``;
+  :mod:`jwstflow.spectra.leak`): the jwst step does it only in the pipeline's own x1d of point sources;
 * the spectrum switches segments at ``crossovers`` (default: the midpoint of
   each overlap, or of the gap when neighbours do not overlap);
 * around each crossover the flux ratio between neighbours is measured inside
@@ -56,6 +59,7 @@ from pydantic import Field
 
 from ..steps import RunContext, Step, StepParams
 from ..steps.naming import derived_name
+from .leak import LEAK_RELATIVE_ERROR, correct_spectral_leak
 from .overlaps import (
     OverlapRatio,
     chain_offsets,
@@ -76,7 +80,12 @@ class StitchSegments(Step):
 
     1. each input's EXTRACT1D/COMBINE1D table is read and sorted by
        wavelength; segments are labelled from their headers (grating-filter /
-       channel-band) and ordered blue to red;
+       channel-band) and ordered blue to red. The 12.2 um spectral leak of the MIRI
+       MRS -- second-order light of 1-medium in 3-short, up to 2.8 % of the 6.1 um
+       flux, with a ghost of H2 S(6) at 12.217 um -- is subtracted from 3-short when
+       both bands are there, unless the file says it was corrected before
+       (S_SPLEAK); ``spectral_leak: false`` leaves it in. What was done is recorded
+       as ``spectral_leak`` in the output metadata;
     2. the combination switches from one segment to the next at the
        ``crossovers`` wavelengths (default: the midpoint of each overlap, or
        of the gap when neighbours do not overlap) -- no averaging across
@@ -113,9 +122,17 @@ class StitchSegments(Step):
     inputs = ("*_s1d.fits", "*_x1d.fits", "*_c1d.fits", "*_s1dcomb.ecsv")
     outputs = ("s1dcomb",)
     batch = "all"
-    version = "13"  # 12 -> 13: notes; 11 -> 12: inherited_scales of stitched inputs; 10 -> 11: range_systematics; 9 -> 10: FLUX_SYS / SEGMENT of stitched inputs carried, scale_notes, target-named cross-program products; 8 -> 9: edge_trim keeps every overlap measurable; 7 -> 8: edge_trim, crossfade, fixed-scale error in FLUX_SYS; 6 -> 7: min/max_wavelength; 5 -> 6: combine add|multiply, fixed_scales, stitched ECSV inputs (4 -> 5: DQ != 0 not spliced)
+    version = "14"  # 13 -> 14: the MRS 12.2 um spectral leak subtracted from 3-short (default); 12 -> 13: notes; 11 -> 12: inherited_scales of stitched inputs; 10 -> 11: range_systematics; 9 -> 10: FLUX_SYS / SEGMENT of stitched inputs carried, scale_notes, target-named cross-program products; 8 -> 9: edge_trim keeps every overlap measurable; 7 -> 8: edge_trim, crossfade, fixed-scale error in FLUX_SYS; 6 -> 7: min/max_wavelength; 5 -> 6: combine add|multiply, fixed_scales, stitched ECSV inputs (4 -> 5: DQ != 0 not spliced)
 
     class Params(StepParams):
+        spectral_leak: bool = Field(True, description="subtract the 12.2 um spectral leak of the MIRI MRS (6.1 um "
+                                    "light of 1-medium) from 3-short when both bands are among the segments; "
+                                    "nothing else is touched")
+        spectral_leak_error: float = Field(LEAK_RELATIVE_ERROR, ge=0, description="1-sigma of the leak relative to "
+                                           "itself, into FLUX_SYS: the leak fraction is calibrated on point "
+                                           "sources, and an extended source's two spectra need not hold the same light")
+        spectral_leak_reference: str | None = Field(None, description="a CRDS mrsptcorr file whose leak fraction is "
+                                                    "used instead of the bundled one (jwst_miri_mrsptcorr_0002)")
         crossovers: list[float] | None = Field(None, description="wavelengths [um] where the combination switches "
                                                "segments (one fewer than segments); default: overlap midpoints")
         rescale: bool = Field(False, description="chain-scale segments onto the reference using the overlap ratios")
@@ -211,7 +228,9 @@ class StitchSegments(Step):
             fixed_scales: dict[str, list[float]] | None = None, min_wavelength: float | None = None,
             max_wavelength: float | None = None, edge_trim: int = 0, crossfade: bool = False,
             scale_notes: dict[str, str] | None = None, range_systematics: list[list[float]] | None = None,
-            notes: list[str] | None = None, **params) -> list[Path]:
+            notes: list[str] | None = None, spectral_leak: bool = True,
+            spectral_leak_error: float = LEAK_RELATIVE_ERROR, spectral_leak_reference: str | None = None,
+            **params) -> list[Path]:
         from astropy.table import Table
 
         if len(inputs) < 2:
@@ -228,19 +247,30 @@ class StitchSegments(Step):
             arrays["SEGMENT"] = (np.asarray(tab["SEGMENT"], dtype=object) if "SEGMENT" in tab.colnames
                                  else np.full(len(tab), self.segment_label(path), dtype=object))
             ok = np.isfinite(arrays["FLUX"]) & np.isfinite(arrays["WAVELENGTH"])
-            if min_wavelength is not None:
-                ok &= arrays["WAVELENGTH"] >= float(min_wavelength)
-            if max_wavelength is not None:
-                ok &= arrays["WAVELENGTH"] <= float(max_wavelength)
             if "DQ" in tab.colnames:  # flagged samples (DO_NOT_USE, FLUX_ESTIMATED, ...) are not spliced
                 ok &= np.asarray(np.ma.filled(tab["DQ"], 1)).astype(np.int64) == 0
             if not ok.any():
                 raise ValueError(f"{path.name}: no finite flux samples")
             order = np.argsort(arrays["WAVELENGTH"][ok])
+            channel, leak_corrected = self._mrs_channel(path)
             segments.append({"path": path, "label": self.segment_label(path),
+                             "channel": channel, "leak_corrected": leak_corrected,
+                             "leak_record": dict(tab.meta.get("spectral_leak") or {}) if path.suffix == ".ecsv" else {},
                              "instrument": self.segment_instrument(path, tab),
                              "inherited": self._inherited_scales(tab) if path.suffix == ".ecsv" else {},
                              **{c: v[ok][order] for c, v in arrays.items()}})
+        # before the wavelength limits and any rescaling: the leak is a share of the 6.1 um light as detected
+        leak_record = self._subtract_leak(segments, spectral_leak, spectral_leak_error, spectral_leak_reference)
+        for seg in segments:
+            keep = np.ones(len(seg["WAVELENGTH"]), dtype=bool)
+            if min_wavelength is not None:
+                keep &= seg["WAVELENGTH"] >= float(min_wavelength)
+            if max_wavelength is not None:
+                keep &= seg["WAVELENGTH"] <= float(max_wavelength)
+            if not keep.any():
+                raise ValueError(f"{seg['path'].name}: no finite flux samples")
+            for c in ("WAVELENGTH", "FLUX", "FLUX_ERROR", "FLUX_SYS", "SEGMENT"):
+                seg[c] = seg[c][keep]
         segments.sort(key=lambda s: float(s["WAVELENGTH"].min()))
         if edge_trim:
             # band edges dropped -- but never so many that a neighbour overlap loses its last
@@ -362,6 +392,7 @@ class StitchSegments(Step):
             # what a stitched input had applied itself (its fixed scales and their notes), by segment
             "inherited_scales": {s["label"]: s["inherited"] for s in segments if s["inherited"]},
             "instrument": self._instrument(segments),
+            "spectral_leak": leak_record,
             "edge_trim": int(edge_trim), "crossfade": bool(crossfade),
             "crossfade_windows_um": [[float(a), float(b)] for a, b in windows] if crossfade else [],
             "inputs": [s["path"].name for s in segments],
@@ -374,6 +405,39 @@ class StitchSegments(Step):
         return [out]
 
     # ------------------------------------------------------------------ hooks / helpers
+    @staticmethod
+    def _mrs_channel(path: Path) -> tuple[str, bool]:
+        """(MRS CHANNEL keyword, corrected for the spectral leak already) of a segment file; ("", False) for
+        anything that is not the spectrum of one MRS band (another instrument, a stitched ECSV)."""
+        if Path(path).suffix == ".ecsv":
+            return "", False
+        from astropy.io import fits
+
+        hdr = fits.getheader(path, 0)
+        if str(hdr.get("INSTRUME", "")).strip().upper() != "MIRI":
+            return "", False
+        channel = str(hdr.get("CHANNEL", "")).strip()
+        return (channel if channel.isdigit() else "",
+                str(hdr.get("S_SPLEAK", "")).strip().upper() == "COMPLETE")
+
+    @staticmethod
+    def _subtract_leak(segments: list[dict[str, Any]], enabled: bool, relative_error: float,
+                       reference: str | None) -> dict[str, Any]:
+        """The 12.2 um leak out of the band spectra among ``segments`` (in place); the record of it.
+
+        A stitched input was corrected, or not, when it was stitched: its record is carried on, and one
+        that holds 3-short without a record (stitched before version 14) is reported."""
+        record = correct_spectral_leak(segments, relative_error=relative_error, reference=reference, enabled=enabled)
+        if record:
+            return record
+        for seg in segments:
+            if seg["leak_record"]:
+                return seg["leak_record"]
+            if enabled and seg["path"].suffix == ".ecsv" and np.any(seg["SEGMENT"] == "3-short"):
+                log.warning("%s was stitched without a record of the 12.2 um spectral leak of 3-short; rerun its stitch "
+                            "to have it corrected", seg["path"].name)
+        return {}
+
     def overlap_ratio(self, a: dict[str, Any], b: dict[str, Any], *, crossover: float,
                       ratio_window_frac: float = 0.05, min_overlap_points: int = 5,
                       min_overlap_snr: float = 3.0) -> OverlapRatio:
